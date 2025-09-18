@@ -1,0 +1,366 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>uWebSocket.io Test</title>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&display=swap" rel="stylesheet">
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        body {
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+            max-width: 900px;
+            margin: 0 auto;
+            padding: 40px 20px;
+            background: #fafafa;
+            color: #333;
+            line-height: 1.6;
+        }
+        .container {
+            background: white;
+            border-radius: 12px;
+            padding: 40px;
+            box-shadow: 0 4px 20px rgba(0, 0, 0, 0.08);
+            border: 1px solid #e5e7eb;
+        }
+        h1 {
+            text-align: center;
+            margin-bottom: 40px;
+            font-size: 2.2em;
+            font-weight: 600;
+            color: #1f2937;
+        }
+        h3 {
+            font-size: 1.1em;
+            font-weight: 500;
+            color: #374151;
+            margin-bottom: 16px;
+        }
+        .status {
+            padding: 12px 16px;
+            border-radius: 8px;
+            margin: 20px 0;
+            font-weight: 500;
+            text-align: center;
+            font-size: 14px;
+        }
+        .connected { 
+            background: #dcfce7; 
+            color: #166534;
+            border: 1px solid #bbf7d0;
+        }
+        .disconnected { 
+            background: #fef2f2; 
+            color: #dc2626;
+            border: 1px solid #fecaca;
+        }
+        .section {
+            background: #f9fafb;
+            padding: 24px;
+            margin: 24px 0;
+            border-radius: 8px;
+            border: 1px solid #e5e7eb;
+        }
+        input, button {
+            padding: 10px 14px;
+            margin: 4px;
+            border-radius: 6px;
+            font-size: 14px;
+            font-family: inherit;
+        }
+        input {
+            background: white;
+            border: 1px solid #d1d5db;
+            color: #374151;
+            flex: 1;
+        }
+        input:focus {
+            outline: none;
+            border-color: #3b82f6;
+            box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.1);
+        }
+        button {
+            background: #3b82f6;
+            color: white;
+            border: none;
+            cursor: pointer;
+            font-weight: 500;
+            transition: all 0.2s ease;
+        }
+        button:hover {
+            background: #2563eb;
+            transform: translateY(-1px);
+        }
+        button:active {
+            transform: translateY(0);
+        }
+        .flex {
+            display: flex;
+            gap: 8px;
+            align-items: center;
+            flex-wrap: wrap;
+        }
+        #messages {
+            background: #f8fafc;
+            border: 1px solid #e2e8f0;
+            padding: 16px;
+            border-radius: 6px;
+            height: 240px;
+            overflow-y: auto;
+            font-family: 'SF Mono', Monaco, 'Cascadia Code', monospace;
+            font-size: 13px;
+            line-height: 1.5;
+        }
+        .message {
+            margin: 8px 0;
+            padding: 8px 12px;
+            border-left: 3px solid #3b82f6;
+            background: white;
+            border-radius: 4px;
+        }
+        .timestamp {
+            color: #6b7280;
+            font-size: 11px;
+            font-weight: 500;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🚀 uWebSocket.io Test</h1>
+        
+        <div id="status" class="status disconnected">Disconnected</div>
+        
+        <div class="section">
+            <h3>📡 Connection</h3>
+            <div class="flex">
+                <button onclick="connect()">Connect</button>
+                <button onclick="disconnect()">Disconnect</button>
+                <button onclick="checkStatus()">Check Status</button>
+            </div>
+        </div>
+        
+        <div class="section">
+            <h3>💬 Messages</h3>
+            <div class="flex">
+                <input type="text" id="messageInput" placeholder="Enter message..." onkeypress="if(event.key==='Enter') sendMessage()">
+                <button onclick="sendMessage()">Send Message</button>
+            </div>
+        </div>
+        
+        <div class="section">
+            <h3>🏠 Rooms</h3>
+            <div class="flex">
+                <input type="text" id="roomInput" placeholder="Room name...">
+                <button onclick="joinRoom()">Join Room</button>
+                <button onclick="leaveRoom()">Leave Room</button>
+            </div>
+            <div class="flex" style="margin-top: 10px;">
+                <input type="text" id="roomMessageInput" placeholder="Room message...">
+                <button onclick="sendRoomMessage()">Send to Room</button>
+            </div>
+        </div>
+        
+        <div class="section">
+            <h3>📋 Messages Log</h3>
+            <div id="messages"></div>
+            <button onclick="clearMessages()" style="margin-top: 10px;">Clear Log</button>
+        </div>
+    </div>
+
+    <script>
+        let socket = null;
+        let currentRoom = null;
+        
+        function addMessage(msg, type = 'info') {
+            const messages = document.getElementById('messages');
+            const timestamp = new Date().toLocaleTimeString();
+            const messageDiv = document.createElement('div');
+            messageDiv.className = 'message';
+            messageDiv.innerHTML = `<span class="timestamp">[${timestamp}]</span> ${msg}`;
+            messages.appendChild(messageDiv);
+            messages.scrollTop = messages.scrollHeight;
+        }
+        
+        function updateStatus(connected) {
+            const status = document.getElementById('status');
+            if (connected) {
+                status.textContent = 'Connected ✅';
+                status.className = 'status connected';
+            } else {
+                status.textContent = 'Disconnected ❌';
+                status.className = 'status disconnected';
+            }
+        }
+        
+        function connect() {
+            if (socket) {
+                addMessage('Already connected!');
+                return;
+            }
+            
+            try {
+                socket = new WebSocket('ws://localhost:3000');
+                
+                socket.onopen = function() {
+                    addMessage('🔗 Connected to server');
+                    updateStatus(true);
+                };
+                
+                socket.onmessage = function(event) {
+                    try {
+                        const data = JSON.parse(event.data);
+                        addMessage(`📨 Received: ${data.event} - ${JSON.stringify(data.data)}`);
+                    } catch (e) {
+                        addMessage(`📨 Raw message: ${event.data}`);
+                    }
+                };
+                
+                socket.onclose = function() {
+                    addMessage('🔌 Connection closed');
+                    updateStatus(false);
+                    socket = null;
+                };
+                
+                socket.onerror = function(error) {
+                    addMessage(`❌ Error: ${error}`);
+                    updateStatus(false);
+                };
+                
+            } catch (error) {
+                addMessage(`❌ Connection failed: ${error.message}`);
+            }
+        }
+        
+        function disconnect() {
+            if (socket) {
+                socket.close();
+                socket = null;
+                addMessage('🔌 Disconnected');
+                updateStatus(false);
+            } else {
+                addMessage('Not connected!');
+            }
+        }
+        
+        function sendMessage() {
+            const input = document.getElementById('messageInput');
+            const message = input.value.trim();
+            
+            if (!socket) {
+                addMessage('❌ Not connected!');
+                return;
+            }
+            
+            if (!message) {
+                addMessage('❌ Please enter a message!');
+                return;
+            }
+            
+            const data = {
+                event: 'message',
+                data: { text: message, timestamp: new Date().toISOString() }
+            };
+            
+            socket.send(JSON.stringify(data));
+            addMessage(`📤 Sent: ${message}`);
+            input.value = '';
+        }
+        
+        function joinRoom() {
+            const input = document.getElementById('roomInput');
+            const room = input.value.trim();
+            
+            if (!socket) {
+                addMessage('❌ Not connected!');
+                return;
+            }
+            
+            if (!room) {
+                addMessage('❌ Please enter a room name!');
+                return;
+            }
+            
+            const data = {
+                event: 'join-room',
+                data: room
+            };
+            
+            socket.send(JSON.stringify(data));
+            currentRoom = room;
+            addMessage(`🏠 Joining room: ${room}`);
+        }
+        
+        function leaveRoom() {
+            if (!currentRoom) {
+                addMessage('❌ Not in any room!');
+                return;
+            }
+            
+            if (!socket) {
+                addMessage('❌ Not connected!');
+                return;
+            }
+            
+            const data = {
+                event: 'leave-room',
+                data: currentRoom
+            };
+            
+            socket.send(JSON.stringify(data));
+            addMessage(`🚪 Left room: ${currentRoom}`);
+            currentRoom = null;
+        }
+        
+        function sendRoomMessage() {
+            const input = document.getElementById('roomMessageInput');
+            const message = input.value.trim();
+            const room = document.getElementById('roomInput').value.trim();
+            
+            if (!socket) {
+                addMessage('❌ Not connected!');
+                return;
+            }
+            
+            if (!message || !room) {
+                addMessage('❌ Please enter both room and message!');
+                return;
+            }
+            
+            const data = {
+                event: 'room-message',
+                data: { room: room, message: message }
+            };
+            
+            socket.send(JSON.stringify(data));
+            addMessage(`🏠📤 Sent to room ${room}: ${message}`);
+            input.value = '';
+        }
+        
+        function checkStatus() {
+            fetch('http://localhost:3000/status')
+                .then(response => response.json())
+                .then(data => {
+                    addMessage(`📊 Server Status: ${data.sockets} sockets, Rooms: [${data.rooms.join(', ')}]`);
+                })
+                .catch(error => {
+                    addMessage(`❌ Status check failed: ${error.message}`);
+                });
+        }
+        
+        function clearMessages() {
+            document.getElementById('messages').innerHTML = '';
+        }
+        
+        // Auto-connect on page load
+        window.onload = function() {
+            addMessage('🌟 uWebSocket.io Test Client Ready!');
+            addMessage('💡 Click Connect to start testing');
+        };
+    </script>
+</body>
+</html>
